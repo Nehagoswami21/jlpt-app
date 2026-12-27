@@ -1,358 +1,398 @@
-import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Play, RotateCcw, CheckCircle, XCircle, Clock, Trophy } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import { Play, RotateCcw, CheckCircle, XCircle, Clock, Trophy, Volume2, BarChart3 } from 'lucide-react';
+import { jlptApi } from '../services/jlptApi';
 
 const Quiz = ({ user }) => {
-  const [searchParams] = useSearchParams()
-  const [quiz, setQuiz] = useState(null)
-  const [currentQuestion, setCurrentQuestion] = useState(0)
-  const [answers, setAnswers] = useState([])
-  const [selectedAnswer, setSelectedAnswer] = useState('')
-  const [showResult, setShowResult] = useState(false)
-  const [quizResult, setQuizResult] = useState(null)
-  const [timeLeft, setTimeLeft] = useState(0)
-  const [quizStarted, setQuizStarted] = useState(false)
+  const [searchParams] = useSearchParams();
+  const defaultLevel = searchParams.get('level') || user.level || 'N5';
 
-  const defaultLevel = searchParams.get('level') || user.level || 'N5'
   const [settings, setSettings] = useState({
     level: defaultLevel,
     mode: 'mixed',
     count: 10,
-    timeLimit: 300 // 5 minutes
-  })
+    timeLimit: 300,
+  });
+
+  const [quiz, setQuiz] = useState(null);
+  const [currentQuestion, setCurrentQuestion] = useState(0);
+  const [answers, setAnswers] = useState([]);
+  const [selectedAnswer, setSelectedAnswer] = useState('');
+  const [showResult, setShowResult] = useState(false);
+  const [quizResult, setQuizResult] = useState(null);
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [hasTimeLimit, setHasTimeLimit] = useState(false);
+  const [quizStarted, setQuizStarted] = useState(false);
+
+  const submitQuiz = useCallback(
+    async (finalAnswers) => {
+      if (!quiz) return;
+      const result = await jlptApi.submitQuiz({
+        quiz_id: quiz.quiz_id,
+        level: settings.level,
+        answers: finalAnswers,
+      });
+      setQuizResult(result);
+      setShowResult(true);
+      setQuizStarted(false);
+    },
+    [quiz, settings.level]
+  );
 
   useEffect(() => {
-    let timer
-    if (quizStarted && timeLeft > 0 && !showResult) {
-      timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000)
-    } else if (timeLeft === 0 && quizStarted) {
-      handleQuizSubmit()
+    if (!quizStarted || showResult || !hasTimeLimit) return undefined;
+    if (timeLeft <= 0) {
+      const id = setTimeout(() => {
+        submitQuiz(answers);
+      }, 0);
+      return () => clearTimeout(id);
     }
-    return () => clearTimeout(timer)
-  }, [timeLeft, quizStarted, showResult])
+    const timer = setTimeout(() => setTimeLeft((t) => t - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [timeLeft, quizStarted, showResult, hasTimeLimit, answers, submitQuiz]);
+
+  const speakWord = (text) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'ja-JP';
+      utterance.rate = 0.85;
+      window.speechSynthesis.speak(utterance);
+    }
+  };
 
   const startQuiz = async () => {
-    try {
-      const response = await fetch('http://localhost:5000/api/quiz/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
-      })
-      const data = await response.json()
-      setQuiz(data)
-      setCurrentQuestion(0)
-      setAnswers([])
-      setSelectedAnswer('')
-      setShowResult(false)
-      setQuizResult(null)
-      setTimeLeft(settings.timeLimit)
-      setQuizStarted(true)
-    } catch (error) {
-      console.error('Error starting quiz:', error)
-    }
-  }
-
-  const handleAnswerSelect = (answer) => {
-    setSelectedAnswer(answer)
-  }
+    const data = await jlptApi.startQuiz(settings);
+    setQuiz(data);
+    setCurrentQuestion(0);
+    setAnswers([]);
+    setSelectedAnswer('');
+    setShowResult(false);
+    setQuizResult(null);
+    setHasTimeLimit(settings.timeLimit > 0);
+    setTimeLeft(settings.timeLimit);
+    setQuizStarted(true);
+  };
 
   const handleNextQuestion = () => {
-    const newAnswers = [...answers]
-    newAnswers[currentQuestion] = {
-      question_id: quiz.questions[currentQuestion].id,
+    const q = quiz.questions[currentQuestion];
+    const updated = [...answers];
+    updated[currentQuestion] = {
+      question_id: q.id,
+      question: q.question,
+      reading: q.reading,
+      mode: q.mode,
       user_answer: selectedAnswer,
-      correct_answer: quiz.questions[currentQuestion].answer,
-      is_correct: selectedAnswer === quiz.questions[currentQuestion].answer
-    }
-    setAnswers(newAnswers)
-    setSelectedAnswer('')
+      correct_answer: q.answer,
+      is_correct: selectedAnswer === q.answer,
+    };
+    setAnswers(updated);
+    setSelectedAnswer('');
 
     if (currentQuestion + 1 < quiz.questions.length) {
-      setCurrentQuestion(currentQuestion + 1)
+      setCurrentQuestion((i) => i + 1);
     } else {
-      handleQuizSubmit(newAnswers)
+      submitQuiz(updated);
     }
-  }
-
-  const handleQuizSubmit = async (finalAnswers = answers) => {
-    try {
-      const response = await fetch('http://localhost:5000/api/quiz/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          quiz_id: quiz.quiz_id,
-          level: settings.level,
-          answers: finalAnswers
-        })
-      })
-      const result = await response.json()
-      setQuizResult(result)
-      setShowResult(true)
-      setQuizStarted(false)
-    } catch (error) {
-      console.error('Error submitting quiz:', error)
-    }
-  }
+  };
 
   const resetQuiz = () => {
-    setQuiz(null)
-    setQuizStarted(false)
-    setShowResult(false)
-    setCurrentQuestion(0)
-    setAnswers([])
-    setSelectedAnswer('')
-    setQuizResult(null)
-  }
+    setQuiz(null);
+    setQuizStarted(false);
+    setShowResult(false);
+    setCurrentQuestion(0);
+    setAnswers([]);
+    setSelectedAnswer('');
+    setQuizResult(null);
+  };
 
   const formatTime = (seconds) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
 
   if (showResult && quizResult) {
     return (
       <div className="max-w-2xl mx-auto">
-        <div className="card text-center">
-          <div className="mb-6">
-            {quizResult.passed ? (
-              <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Trophy className="text-green-600" size={40} />
-              </div>
-            ) : (
-              <div className="w-20 h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <RotateCcw className="text-orange-600" size={40} />
-              </div>
-            )}
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Quiz Complete!</h2>
-            <p className="text-lg text-gray-600">{quizResult.message}</p>
+        <div className="spatial-glass rounded-3xl p-6 sm:p-8 space-y-6 text-center">
+          <div>
+            <div
+              className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border ${
+                quizResult.passed
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-amber-400/40 bg-amber-500/15 text-amber-300'
+              }`}
+            >
+              {quizResult.passed ? <Trophy size={32} /> : <RotateCcw size={32} />}
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white">Quiz Complete!</h2>
+            <p className="text-sm text-sky-300 mt-1">{quizResult.message}</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 mb-6">
-            <div className="bg-gray-50 rounded-lg p-4">
-              <div className="text-2xl font-bold text-gray-800">{quizResult.score}</div>
-              <div className="text-sm text-gray-600">Correct Answers</div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="spatial-glass-soft rounded-2xl p-4">
+              <div className="text-2xl font-extrabold text-white">
+                {quizResult.score} / {quizResult.total}
+              </div>
+              <div className="text-xs text-slate-400 mt-0.5">Correct Answers</div>
             </div>
-            <div className="bg-gray-50 rounded-lg p-4">
-              <div className="text-2xl font-bold text-gray-800">{quizResult.accuracy}%</div>
-              <div className="text-sm text-gray-600">Accuracy</div>
+            <div className="spatial-glass-soft rounded-2xl p-4">
+              <div className="text-2xl font-extrabold text-emerald-300">{quizResult.accuracy}%</div>
+              <div className="text-xs text-slate-400 mt-0.5">Accuracy</div>
             </div>
           </div>
 
-          <div className="space-y-4 mb-6">
-            <h3 className="text-lg font-semibold text-gray-800">Review Answers</h3>
-            {answers.map((answer, index) => (
-              <div key={index} className={`p-3 rounded-lg border-l-4 ${
-                answer.is_correct ? 'border-green-500 bg-green-50' : 'border-red-500 bg-red-50'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    {answer.is_correct ? (
-                      <CheckCircle className="text-green-600" size={20} />
-                    ) : (
-                      <XCircle className="text-red-600" size={20} />
-                    )}
-                    <span className="font-medium">Question {index + 1}</span>
+          <div className="space-y-2.5 text-left">
+            <h3 className="text-sm font-bold text-white">Review Answers</h3>
+            {answers.map((ans, idx) => (
+              <div
+                key={idx}
+                className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-2 ${
+                  ans.is_correct
+                    ? 'border-emerald-400/35 bg-emerald-500/10'
+                    : 'border-rose-400/35 bg-rose-500/10'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  {ans.is_correct ? (
+                    <CheckCircle className="text-emerald-300 shrink-0" size={18} />
+                  ) : (
+                    <XCircle className="text-rose-300 shrink-0" size={18} />
+                  )}
+                  <div>
+                    <p className="japanese-text text-sm font-bold text-white">{ans.question}</p>
+                    {ans.reading && <p className="text-[11px] text-slate-400">{ans.reading}</p>}
                   </div>
-                  <div className="text-right text-sm">
-                    <div>Your answer: <span className="font-medium">{answer.user_answer}</span></div>
-                    {!answer.is_correct && (
-                      <div className="text-green-600">Correct: {answer.correct_answer}</div>
-                    )}
-                  </div>
+                </div>
+                <div className="text-right text-xs">
+                  <p className="text-slate-200">
+                    Your answer: <span className="font-semibold text-white">{ans.user_answer}</span>
+                  </p>
+                  {!ans.is_correct && (
+                    <p className="text-emerald-300">Correct: {ans.correct_answer}</p>
+                  )}
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="flex space-x-4">
-            <button onClick={startQuiz} className="btn-primary flex-1">
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={startQuiz}
+              className="flex-1 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 py-2.5 px-4 text-sm font-semibold text-white border border-white/25"
+            >
               Try Again
             </button>
-            <button onClick={resetQuiz} className="bg-gray-500 text-white px-6 py-3 rounded-lg font-medium hover:bg-gray-600 transition-colors flex-1">
-              New Quiz
+            <button
+              type="button"
+              onClick={resetQuiz}
+              className="flex-1 rounded-xl border border-white/15 bg-white/[0.06] py-2.5 px-4 text-sm font-semibold text-white hover:bg-white/10"
+            >
+              New Settings
             </button>
+            <Link
+              to="/stats"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 py-2.5 px-4 text-sm font-semibold text-sky-200 hover:bg-sky-500/25"
+            >
+              <BarChart3 size={15} /> Stats
+            </Link>
           </div>
         </div>
       </div>
-    )
+    );
   }
 
   if (quiz && quizStarted) {
-    const question = quiz.questions[currentQuestion]
-    const progress = ((currentQuestion + 1) / quiz.questions.length) * 100
+    const question = quiz.questions[currentQuestion];
+    const progress = ((currentQuestion + 1) / quiz.questions.length) * 100;
 
     return (
-      <div className="max-w-2xl mx-auto">
-        {/* Quiz Header */}
-        <div className="card mb-6">
-          <div className="flex justify-between items-center mb-4">
+      <div className="max-w-2xl mx-auto space-y-5">
+        <div className="spatial-glass rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
             <div>
-              <h2 className="text-xl font-semibold text-gray-800">
+              <h2 className="text-base font-bold text-white">
                 Question {currentQuestion + 1} of {quiz.questions.length}
               </h2>
-              <p className="text-sm text-gray-600">Level {quiz.level} • {quiz.mode}</p>
+              <p className="text-xs text-slate-400">
+                Level {quiz.level} • {question.mode === 'jp_to_en' ? 'Japanese → English' : 'English → Japanese'}
+              </p>
             </div>
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2 text-gray-600">
-                <Clock size={16} />
-                <span className="font-mono">{formatTime(timeLeft)}</span>
-              </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-mono text-sky-300">
+              <Clock size={14} />
+              <span>{hasTimeLimit ? formatTime(timeLeft) : 'No Limit'}</span>
             </div>
           </div>
-          
-          {/* Progress Bar */}
-          <div className="w-full bg-gray-200 rounded-full h-2">
-            <div 
-              className="bg-primary-500 h-2 rounded-full transition-all duration-300"
+
+          <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-rose-500 via-orange-400 to-sky-400 transition-all duration-300"
               style={{ width: `${progress}%` }}
-            ></div>
+            />
           </div>
         </div>
 
-        {/* Question */}
-        <div className="card">
-          <div className="text-center mb-8">
-            <div className="mb-4">
-              <div className="text-sm text-gray-500 mb-2">
-                {question.mode === 'jp_to_en' ? 'Japanese → English' : 'English → Japanese'}
-              </div>
-              <div className="japanese-text text-4xl mb-2">{question.question}</div>
-              {question.reading && (
-                <div className="text-lg text-gray-600">{question.reading}</div>
+        <div className="spatial-glass rounded-2xl p-6 space-y-6">
+          <div className="text-center space-y-2">
+            <div className="flex items-center justify-center gap-2">
+              <span className="japanese-text text-3xl sm:text-4xl font-bold text-white">
+                {question.question}
+              </span>
+              {question.mode === 'jp_to_en' && (
+                <button
+                  type="button"
+                  onClick={() => speakWord(question.question)}
+                  title="Listen"
+                  className="p-2 rounded-xl border border-white/15 bg-white/[0.06] text-sky-300 hover:border-sky-400/50"
+                >
+                  <Volume2 size={16} />
+                </button>
               )}
             </div>
+            {question.reading && question.mode === 'jp_to_en' && (
+              <p className="text-sm font-medium text-sky-300">{question.reading}</p>
+            )}
           </div>
 
-          {/* Answer Options */}
-          <div className="space-y-3 mb-6">
-            {question.options.map((option, index) => (
-              <button
-                key={index}
-                onClick={() => handleAnswerSelect(option)}
-                className={`w-full p-4 text-left rounded-lg border-2 transition-all duration-200 ${
-                  selectedAnswer === option
-                    ? 'border-primary-500 bg-primary-50 text-primary-700'
-                    : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
-                }`}
-              >
-                <div className="flex items-center space-x-3">
-                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${
-                    selectedAnswer === option
-                      ? 'border-primary-500 bg-primary-500'
-                      : 'border-gray-300'
-                  }`}>
-                    {selectedAnswer === option && (
-                      <div className="w-2 h-2 bg-white rounded-full"></div>
-                    )}
-                  </div>
-                  <span className="text-lg">{option}</span>
-                </div>
-              </button>
-            ))}
+          <div className="space-y-2.5">
+            {question.options.map((option, idx) => {
+              const chosen = selectedAnswer === option;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedAnswer(option)}
+                  className={`w-full rounded-xl border p-3.5 text-left transition flex items-center gap-3 ${
+                    chosen
+                      ? 'border-sky-400/65 bg-sky-500/20 text-white shadow-[0_0_20px_-6px_rgba(56,189,248,0.5)]'
+                      : 'border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/25 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                      chosen
+                        ? 'border-sky-400 bg-sky-500 text-white'
+                        : 'border-white/25 text-slate-400'
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span className="japanese-text text-sm sm:text-base font-medium">{option}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Next Button */}
           <button
+            type="button"
             onClick={handleNextQuestion}
             disabled={!selectedAnswer}
-            className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full rounded-xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 py-3 text-sm font-semibold text-white border border-white/25 shadow-[0_6px_24px_-4px_rgba(244,63,94,0.55)] disabled:opacity-40"
           >
             {currentQuestion + 1 === quiz.questions.length ? 'Finish Quiz' : 'Next Question'}
           </button>
         </div>
       </div>
-    )
+    );
   }
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="card">
-        <h1 className="text-3xl font-bold text-gray-800 mb-6 text-center">Start New Quiz</h1>
-        
-        <div className="space-y-6">
-          {/* Level Selection */}
+      <div className="spatial-glass rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="text-center">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white">Start New Quiz</h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+            Customize your JLPT level, direction, and timer
+          </p>
+        </div>
+
+        <div className="space-y-5">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">JLPT Level</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-2">JLPT Level</label>
             <div className="grid grid-cols-5 gap-2">
-              {['N5', 'N4', 'N3', 'N2', 'N1'].map((level) => (
+              {['N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
                 <button
-                  key={level}
-                  onClick={() => setSettings({...settings, level})}
-                  className={`p-3 rounded-lg border-2 font-medium transition-all ${
-                    settings.level === level
-                      ? 'border-primary-500 bg-primary-50 text-primary-700'
-                      : 'border-gray-200 hover:border-gray-300'
+                  key={lvl}
+                  type="button"
+                  onClick={() => setSettings((s) => ({ ...s, level: lvl }))}
+                  className={`rounded-xl border py-2.5 text-sm font-bold transition ${
+                    settings.level === lvl
+                      ? 'border-rose-400/60 bg-rose-500/20 text-white shadow-[0_0_16px_-4px_rgba(244,63,94,0.55)]'
+                      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
                 >
-                  {level}
+                  {lvl}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Mode Selection */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Quiz Mode</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-2">Quiz Mode</label>
             <div className="grid grid-cols-3 gap-2">
               {[
                 { value: 'jp_to_en', label: 'JP → EN' },
                 { value: 'en_to_jp', label: 'EN → JP' },
-                { value: 'mixed', label: 'Mixed' }
-              ].map((mode) => (
+                { value: 'mixed', label: 'Mixed' },
+              ].map((m) => (
                 <button
-                  key={mode.value}
-                  onClick={() => setSettings({...settings, mode: mode.value})}
-                  className={`p-3 rounded-lg border-2 font-medium transition-all ${
-                    settings.mode === mode.value
-                      ? 'border-primary-500 bg-primary-50 text-primary-700'
-                      : 'border-gray-200 hover:border-gray-300'
+                  key={m.value}
+                  type="button"
+                  onClick={() => setSettings((s) => ({ ...s, mode: m.value }))}
+                  className={`rounded-xl border py-2.5 text-xs sm:text-sm font-semibold transition ${
+                    settings.mode === m.value
+                      ? 'border-sky-400/60 bg-sky-500/20 text-white'
+                      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
                 >
-                  {mode.label}
+                  {m.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Question Count */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Number of Questions</label>
-            <select
-              value={settings.count}
-              onChange={(e) => setSettings({...settings, count: parseInt(e.target.value)})}
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-            >
-              <option value={5}>5 Questions</option>
-              <option value={10}>10 Questions</option>
-              <option value={15}>15 Questions</option>
-              <option value={20}>20 Questions</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Questions</label>
+              <select
+                value={settings.count}
+                onChange={(e) => setSettings((s) => ({ ...s, count: Number(e.target.value) }))}
+                className="w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm text-white outline-none"
+              >
+                <option value={5} className="bg-slate-900">5 Questions</option>
+                <option value={10} className="bg-slate-900">10 Questions</option>
+                <option value={12} className="bg-slate-900">12 Questions</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Time Limit</label>
+              <select
+                value={settings.timeLimit}
+                onChange={(e) => setSettings((s) => ({ ...s, timeLimit: Number(e.target.value) }))}
+                className="w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm text-white outline-none"
+              >
+                <option value={180} className="bg-slate-900">3 Minutes</option>
+                <option value={300} className="bg-slate-900">5 Minutes</option>
+                <option value={600} className="bg-slate-900">10 Minutes</option>
+                <option value={0} className="bg-slate-900">No Limit</option>
+              </select>
+            </div>
           </div>
 
-          {/* Time Limit */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Time Limit</label>
-            <select
-              value={settings.timeLimit}
-              onChange={(e) => setSettings({...settings, timeLimit: parseInt(e.target.value)})}
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-            >
-              <option value={180}>3 Minutes</option>
-              <option value={300}>5 Minutes</option>
-              <option value={600}>10 Minutes</option>
-              <option value={0}>No Limit</option>
-            </select>
-          </div>
-
-          <button onClick={startQuiz} className="btn-primary w-full flex items-center justify-center">
-            <Play className="mr-2" size={20} />
+          <button
+            type="button"
+            onClick={startQuiz}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 py-3.5 text-sm font-semibold text-white border border-white/25 shadow-[0_6px_24px_-4px_rgba(244,63,94,0.6)] hover:brightness-110 transition"
+          >
+            <Play size={18} />
             Start Quiz
           </button>
         </div>
       </div>
     </div>
-  )
-}
+  );
+};
 
-export default Quiz
+export default Quiz;

@@ -1,81 +1,73 @@
-import { Link, useLocation } from 'react-router-dom'
-import { Home, BookOpen, BarChart3, Brain } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom';
+import { Home, BookOpen, BarChart3, Brain } from 'lucide-react';
 
-const Navbar = ({ user }) => {
-  const location = useLocation()
-  
+const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
+
+const Navbar = ({ user, onChangeLevel }) => {
+  const location = useLocation();
+
   const navItems = [
     { path: '/', icon: Home, label: 'Home' },
     { path: '/quiz', icon: Brain, label: 'Quiz' },
     { path: '/vocabulary', icon: BookOpen, label: 'Vocabulary' },
     { path: '/stats', icon: BarChart3, label: 'Stats' },
-  ]
+  ];
 
   return (
-    <nav className="bg-white shadow-lg border-b-4 border-japanese-red">
-      <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center h-16">
-          {/* Logo */}
-          <Link to="/" className="flex items-center space-x-2">
-            <div className="w-10 h-10 bg-gradient-to-r from-japanese-red to-primary-500 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold text-xl">日</span>
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-gray-800">JLPT Master</h1>
-              <p className="text-xs text-gray-500">Learn Japanese Fast</p>
-            </div>
-          </Link>
+    <div className="pt-4 px-4 sm:px-6 relative z-30">
+      <nav className="max-w-7xl mx-auto spatial-glass rounded-2xl px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <Link to="/" className="flex items-center gap-2.5 shrink-0">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 text-base font-extrabold text-white border border-white/30 shadow-[0_0_18px_rgba(244,63,94,0.6)]">
+            日
+          </div>
+          <div>
+            <span className="text-base font-bold tracking-tight text-white">JLPT Master</span>
+            <p className="text-[11px] text-slate-400 leading-tight">N5–N1 Japanese Studio</p>
+          </div>
+        </Link>
 
-          {/* Navigation Links */}
-          <div className="hidden md:flex space-x-1">
-            {navItems.map(({ path, icon: Icon, label }) => (
+        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
+          {navItems.map((item) => {
+            const active = location.pathname === item.path;
+            const NavIcon = item.icon;
+            return (
               <Link
-                key={path}
-                to={path}
-                className={`flex items-center space-x-2 px-4 py-2 rounded-lg transition-all duration-200 ${
-                  location.pathname === path
-                    ? 'bg-primary-500 text-white shadow-lg'
-                    : 'text-gray-600 hover:bg-gray-100 hover:text-primary-600'
+                key={item.path}
+                to={item.path}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  active
+                    ? 'bg-gradient-to-r from-rose-500/25 to-orange-500/25 text-white border-rose-400/45 shadow-[0_4px_18px_-2px_rgba(244,63,94,0.45)]'
+                    : 'text-slate-300 border-transparent hover:text-white hover:bg-white/10'
                 }`}
               >
-                <Icon size={18} />
-                <span className="font-medium">{label}</span>
+                {NavIcon && <NavIcon size={15} />}
+                <span>{item.label}</span>
               </Link>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="text-[11px] text-slate-400 hidden sm:inline">Target:</label>
+          <select
+            aria-label="Target JLPT Level"
+            value={user.level}
+            onChange={(e) => onChangeLevel?.(e.target.value)}
+            className="rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-1 text-xs font-bold text-rose-300 outline-none focus:border-rose-400/60"
+          >
+            {LEVELS.map((lvl) => (
+              <option key={lvl} value={lvl} className="bg-slate-900 text-white">
+                {lvl}
+              </option>
             ))}
-          </div>
-
-          {/* User Info */}
-          <div className="flex items-center space-x-4">
-            <div className="text-right">
-              <p className="text-sm font-medium text-gray-800">{user.name}</p>
-              <p className="text-xs text-gray-500">Level {user.level}</p>
-            </div>
-            <div className="w-10 h-10 bg-gradient-to-r from-primary-500 to-primary-600 rounded-full flex items-center justify-center">
-              <span className="text-white font-bold">{user.name[0]}</span>
-            </div>
+          </select>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 text-xs font-bold text-white border border-white/20">
+            {user.name[0]}
           </div>
         </div>
+      </nav>
+    </div>
+  );
+};
 
-        {/* Mobile Navigation */}
-        <div className="md:hidden flex justify-around py-2 border-t">
-          {navItems.map(({ path, icon: Icon, label }) => (
-            <Link
-              key={path}
-              to={path}
-              className={`flex flex-col items-center space-y-1 p-2 rounded-lg ${
-                location.pathname === path
-                  ? 'text-primary-600'
-                  : 'text-gray-500'
-              }`}
-            >
-              <Icon size={20} />
-              <span className="text-xs font-medium">{label}</span>
-            </Link>
-          ))}
-        </div>
-      </div>
-    </nav>
-  )
-}
-
-export default Navbar
+export default Navbar;

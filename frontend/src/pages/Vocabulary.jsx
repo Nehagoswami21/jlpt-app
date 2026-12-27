@@ -1,255 +1,373 @@
-import { useState, useEffect } from 'react'
-import { Search, Filter, BookOpen, Volume2 } from 'lucide-react'
+import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, BookOpen, Volume2, Layers, LayoutGrid, CheckCircle2, ChevronLeft, ChevronRight, RotateCw } from 'lucide-react';
+import { jlptApi } from '../services/jlptApi';
+import { JLPT_LEVEL_META } from '../data/jlptData';
 
-const Vocabulary = () => {
-  const [vocabulary, setVocabulary] = useState([])
-  const [filteredVocab, setFilteredVocab] = useState([])
-  const [selectedLevel, setSelectedLevel] = useState('N5')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedPos, setSelectedPos] = useState('all')
-  const [loading, setLoading] = useState(false)
+const LEVEL_BADGE_MAP = Object.fromEntries(JLPT_LEVEL_META.map((l) => [l.name, l.badge]));
+
+const Vocabulary = ({ user }) => {
+  const [searchParams] = useSearchParams();
+  const initialLevel = searchParams.get('level') || user?.level || 'N5';
+  const initialMode = searchParams.get('mode') === 'flashcards' ? 'flashcards' : 'grid';
+
+  const [vocabulary, setVocabulary] = useState([]);
+  const [selectedLevel, setSelectedLevel] = useState(initialLevel);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedPos, setSelectedPos] = useState('all');
+  const [viewMode, setViewMode] = useState(initialMode);
+  const [loading, setLoading] = useState(false);
+  const [mastered, setMastered] = useState(() => jlptApi.getMasteredWords());
+  const [cardIndex, setCardIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
 
   useEffect(() => {
-    fetchVocabulary(selectedLevel)
-  }, [selectedLevel])
+    let active = true;
+    const loadVocab = async () => {
+      setLoading(true);
+      const data = await jlptApi.getVocabulary(selectedLevel);
+      if (!active) return;
+      setVocabulary(data.words || []);
+      setCardIndex(0);
+      setFlipped(false);
+      setLoading(false);
+    };
+    loadVocab();
+    return () => {
+      active = false;
+    };
+  }, [selectedLevel]);
 
-  useEffect(() => {
-    filterVocabulary()
-  }, [vocabulary, searchQuery, selectedPos])
-
-  const fetchVocabulary = async (level) => {
-    setLoading(true)
-    try {
-      const response = await fetch(`http://localhost:5000/api/vocabulary/${level}`)
-      const data = await response.json()
-      setVocabulary(data.words || [])
-    } catch (error) {
-      console.error('Error fetching vocabulary:', error)
-      setVocabulary([])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const filterVocabulary = () => {
-    let filtered = vocabulary
-
-    // Filter by search query
-    if (searchQuery) {
-      filtered = filtered.filter(word =>
-        word.word.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        word.reading.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        word.meaning.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    }
-
-    // Filter by part of speech
-    if (selectedPos !== 'all') {
-      filtered = filtered.filter(word => word.pos === selectedPos)
-    }
-
-    setFilteredVocab(filtered)
-  }
-
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return
-
-    setLoading(true)
-    try {
-      const response = await fetch(`http://localhost:5000/api/search?q=${encodeURIComponent(searchQuery)}`)
-      const data = await response.json()
-      setVocabulary(data.results || [])
-      setSelectedLevel('all')
-    } catch (error) {
-      console.error('Error searching:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const speakWord = (text) => {
+  const speakWord = (text, e) => {
+    if (e) e.stopPropagation();
     if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.lang = 'ja-JP'
-      utterance.rate = 0.8
-      speechSynthesis.speak(utterance)
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'ja-JP';
+      utterance.rate = 0.85;
+      window.speechSynthesis.speak(utterance);
     }
-  }
+  };
 
-  const getUniquePos = () => {
-    const posSet = new Set(vocabulary.map(word => word.pos))
-    return Array.from(posSet).sort()
-  }
+  const handleToggleMastered = (wordText, e) => {
+    if (e) e.stopPropagation();
+    const updated = jlptApi.toggleMasteredWord(wordText);
+    setMastered(updated);
+  };
 
-  const getLevelBadgeClass = (level) => {
-    const classes = {
-      'N5': 'level-n5',
-      'N4': 'level-n4', 
-      'N3': 'level-n3',
-      'N2': 'level-n2',
-      'N1': 'level-n1'
-    }
-    return `level-badge ${classes[level] || 'level-n5'}`
-  }
+  const posOptions = Array.from(new Set(vocabulary.map((w) => w.pos))).sort();
+
+  const filteredVocab = vocabulary.filter((word) => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      word.word.toLowerCase().includes(q) ||
+      word.reading.toLowerCase().includes(q) ||
+      word.meaning.toLowerCase().includes(q);
+    const matchesPos = selectedPos === 'all' || word.pos === selectedPos;
+    return matchesSearch && matchesPos;
+  });
+
+  const safeIndex = filteredVocab.length > 0 ? cardIndex % filteredVocab.length : 0;
+  const activeCard = filteredVocab[safeIndex];
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="text-center">
-        <h1 className="text-4xl font-bold text-gray-800 mb-4">JLPT Vocabulary</h1>
-        <p className="text-lg text-gray-600">Explore and learn Japanese vocabulary by JLPT level</p>
+      {/* Header & Mode Switch */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            JLPT Vocabulary &amp; Flashcards
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+            Browse curated N5–N1 words, hear Japanese pronunciation, and flip interactive 3D study cards
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 spatial-glass rounded-xl p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === 'grid'
+                ? 'bg-sky-500/25 text-white border border-sky-400/50'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <LayoutGrid size={14} />
+            Grid View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('flashcards')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === 'flashcards'
+                ? 'bg-rose-500/25 text-white border border-rose-400/50'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Layers size={14} />
+            3D Flashcards
+          </button>
+        </div>
       </div>
 
       {/* Controls */}
-      <div className="card">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {/* Level Selection */}
+      <div className="spatial-glass rounded-2xl p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Level</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">JLPT Level</label>
             <select
               value={selectedLevel}
-              onChange={(e) => setSelectedLevel(e.target.value)}
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+              onChange={(e) => {
+                setSelectedLevel(e.target.value);
+                setSelectedPos('all');
+              }}
+              className="w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm text-white outline-none focus:border-sky-400/60"
             >
-              <option value="N5">N5 - Beginner</option>
-              <option value="N4">N4 - Elementary</option>
-              <option value="N3">N3 - Intermediate</option>
-              <option value="N2">N2 - Upper Intermediate</option>
-              <option value="N1">N1 - Advanced</option>
+              <option value="ALL" className="bg-slate-900">All Levels (N5–N1)</option>
+              <option value="N5" className="bg-slate-900">N5 - Beginner</option>
+              <option value="N4" className="bg-slate-900">N4 - Elementary</option>
+              <option value="N3" className="bg-slate-900">N3 - Intermediate</option>
+              <option value="N2" className="bg-slate-900">N2 - Upper Intermediate</option>
+              <option value="N1" className="bg-slate-900">N1 - Advanced</option>
             </select>
           </div>
 
-          {/* Search */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Search</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Search Word / Romaji / Meaning</label>
             <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
-                placeholder="Search words..."
-                className="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCardIndex(0);
+                }}
+                placeholder="Search Japanese, romaji, or English..."
+                className="w-full rounded-xl border border-white/15 bg-white/[0.06] pl-9 pr-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:border-sky-400/60"
               />
-              <Search className="absolute left-3 top-3.5 text-gray-400" size={16} />
             </div>
           </div>
 
-          {/* Part of Speech Filter */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Part of Speech</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Part of Speech</label>
             <select
               value={selectedPos}
-              onChange={(e) => setSelectedPos(e.target.value)}
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+              onChange={(e) => {
+                setSelectedPos(e.target.value);
+                setCardIndex(0);
+              }}
+              className="w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm text-white outline-none focus:border-sky-400/60"
             >
-              <option value="all">All Types</option>
-              {getUniquePos().map(pos => (
-                <option key={pos} value={pos}>{pos}</option>
+              <option value="all" className="bg-slate-900">All Types</option>
+              {posOptions.map((pos) => (
+                <option key={pos} value={pos} className="bg-slate-900 capitalize">
+                  {pos}
+                </option>
               ))}
             </select>
-          </div>
-
-          {/* Search Button */}
-          <div className="flex items-end">
-            <button
-              onClick={handleSearch}
-              className="btn-primary w-full flex items-center justify-center"
-            >
-              <Search className="mr-2" size={16} />
-              Search All
-            </button>
           </div>
         </div>
       </div>
 
-      {/* Results Summary */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <h2 className="text-xl font-semibold text-gray-800">
-            {selectedLevel === 'all' ? 'Search Results' : `Level ${selectedLevel}`}
-          </h2>
-          <span className="text-gray-600">
-            {filteredVocab.length} word{filteredVocab.length !== 1 ? 's' : ''}
-          </span>
-        </div>
-        {searchQuery && (
+      {/* Results Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          Showing <strong className="text-white">{filteredVocab.length}</strong> word{filteredVocab.length !== 1 ? 's' : ''} •{' '}
+          <strong className="text-emerald-300">{mastered.length}</strong> mastered overall
+        </span>
+        {(searchQuery || selectedPos !== 'all') && (
           <button
+            type="button"
             onClick={() => {
-              setSearchQuery('')
-              fetchVocabulary(selectedLevel)
+              setSearchQuery('');
+              setSelectedPos('all');
             }}
-            className="text-primary-600 hover:text-primary-700 font-medium"
+            className="text-sky-300 hover:text-white font-semibold"
           >
-            Clear Search
+            Reset Filters
           </button>
         )}
       </div>
 
-      {/* Loading */}
       {loading && (
-        <div className="text-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500 mx-auto"></div>
-          <p className="text-gray-600 mt-4">Loading vocabulary...</p>
+        <div className="spatial-glass rounded-2xl p-12 text-center text-sm text-slate-300">
+          Loading vocabulary...
         </div>
       )}
 
-      {/* Vocabulary Grid */}
-      {!loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredVocab.map((word, index) => (
-            <div key={index} className="card hover:shadow-lg transition-shadow">
-              <div className="flex justify-between items-start mb-3">
-                <div className="flex-1">
-                  <div className="flex items-center space-x-2 mb-2">
-                    <div className="japanese-text text-2xl">{word.word}</div>
-                    <button
-                      onClick={() => speakWord(word.word)}
-                      className="p-1 text-gray-400 hover:text-primary-600 transition-colors"
-                      title="Pronounce"
-                    >
-                      <Volume2 size={16} />
-                    </button>
-                  </div>
-                  <div className="text-gray-600 mb-1">{word.reading}</div>
-                  <div className="text-lg font-medium text-gray-800 mb-2">{word.meaning}</div>
-                </div>
-                {word.level && (
-                  <span className={getLevelBadgeClass(word.level)}>
-                    {word.level}
+      {/* 3D Flashcards Mode */}
+      {!loading && viewMode === 'flashcards' && activeCard && (
+        <div className="max-w-xl mx-auto space-y-4">
+          <div
+            onClick={() => setFlipped((f) => !f)}
+            className="perspective-1000 cursor-pointer select-none"
+          >
+            <div
+              className={`relative h-72 w-full transition-transform duration-500 preserve-3d ${
+                flipped ? 'rotate-y-180' : ''
+              }`}
+            >
+              {/* Front */}
+              <div className="absolute inset-0 backface-hidden spatial-glass rounded-3xl p-6 flex flex-col justify-between items-center text-center">
+                <div className="w-full flex justify-between items-center">
+                  <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${LEVEL_BADGE_MAP[activeCard.level] || ''}`}>
+                    {activeCard.level}
                   </span>
-                )}
-              </div>
-              
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-gray-500 capitalize">{word.pos}</span>
-                {word.frequency && (
-                  <div className="flex items-center space-x-1">
-                    <div className="w-2 h-2 bg-primary-500 rounded-full"></div>
-                    <span className="text-gray-500">Freq: {word.frequency}</span>
+                  <span className="text-[11px] text-slate-400 inline-flex items-center gap-1">
+                    <RotateCw size={12} /> Click card to flip
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="japanese-text text-5xl font-bold text-white">
+                    {activeCard.word}
                   </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={(e) => speakWord(activeCard.word, e)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/25"
+                  >
+                    <Volume2 size={14} /> Listen
+                  </button>
+                </div>
+
+                <span className="text-xs capitalize text-slate-400">{activeCard.pos}</span>
+              </div>
+
+              {/* Back */}
+              <div className="absolute inset-0 backface-hidden rotate-y-180 spatial-glass rounded-3xl p-6 flex flex-col justify-between items-center text-center border border-sky-400/40">
+                <div className="w-full flex justify-between items-center">
+                  <span className="text-xs font-semibold text-sky-300">{activeCard.reading}</span>
+                  <span className="text-[11px] text-slate-400">Back • Meaning</span>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-2xl sm:text-3xl font-extrabold text-amber-300">
+                    {activeCard.meaning}
+                  </div>
+                  {activeCard.example && (
+                    <p className="japanese-text text-xs text-slate-300 max-w-md pt-2">
+                      {activeCard.example}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => handleToggleMastered(activeCard.word, e)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
+                    mastered.includes(activeCard.word)
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                      : 'border-white/15 bg-white/[0.06] text-slate-200 hover:border-emerald-400/40'
+                  }`}
+                >
+                  <CheckCircle2 size={14} />
+                  {mastered.includes(activeCard.word) ? 'Mastered ✓' : 'Mark as Mastered'}
+                </button>
               </div>
             </div>
-          ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFlipped(false);
+                setCardIndex((i) => (i - 1 + filteredVocab.length) % filteredVocab.length);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              <ChevronLeft size={16} /> Prev
+            </button>
+            <span className="text-xs font-semibold text-slate-300">
+              Card {safeIndex + 1} / {filteredVocab.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setFlipped(false);
+                setCardIndex((i) => (i + 1) % filteredVocab.length);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              Next <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Empty State */}
+      {/* Grid View */}
+      {!loading && viewMode === 'grid' && filteredVocab.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredVocab.map((word) => {
+            const isMastered = mastered.includes(word.word);
+            return (
+              <div
+                key={`${word.level}-${word.word}`}
+                className={`spatial-glass rounded-2xl p-5 flex flex-col justify-between transition ${
+                  isMastered ? 'border-emerald-400/40' : 'hover:border-white/25'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="japanese-text text-2xl font-bold text-white">{word.word}</span>
+                      <button
+                        type="button"
+                        onClick={() => speakWord(word.word)}
+                        title="Pronounce"
+                        className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-sky-300 hover:border-sky-400/50 transition"
+                      >
+                        <Volume2 size={14} />
+                      </button>
+                    </div>
+                    <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${LEVEL_BADGE_MAP[word.level] || ''}`}>
+                      {word.level}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-medium text-sky-300">{word.reading}</p>
+                  <p className="text-base font-bold text-white mt-1 mb-2">{word.meaning}</p>
+                  {word.example && (
+                    <p className="japanese-text text-xs text-slate-400 border-t border-white/10 pt-2">
+                      {word.example}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/10 text-[11px]">
+                  <span className="capitalize text-slate-400">{word.pos}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleMastered(word.word)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold transition ${
+                      isMastered
+                        ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/15 bg-white/[0.05] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <CheckCircle2 size={12} />
+                    {isMastered ? 'Mastered' : 'Master'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {!loading && filteredVocab.length === 0 && (
-        <div className="text-center py-12">
-          <BookOpen className="mx-auto h-12 w-12 text-gray-400 mb-4" />
-          <h3 className="text-lg font-medium text-gray-800 mb-2">No vocabulary found</h3>
-          <p className="text-gray-600">
-            {searchQuery 
-              ? 'Try adjusting your search terms or filters'
-              : 'No vocabulary available for this level'
-            }
-          </p>
+        <div className="spatial-glass rounded-2xl p-12 text-center space-y-2">
+          <BookOpen className="mx-auto text-slate-400" size={32} />
+          <h3 className="text-base font-bold text-white">No vocabulary found</h3>
+          <p className="text-xs text-slate-400">Try clearing your search terms or selecting another level.</p>
         </div>
       )}
     </div>
-  )
-}
+  );
+};
 
-export default Vocabulary
+export default Vocabulary;

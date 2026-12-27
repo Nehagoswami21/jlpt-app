@@ -56,6 +56,31 @@ JLPT_DATA = {
         {"word": "せいじ", "reading": "seiji", "meaning": "politics", "pos": "noun", "frequency": 70},
         {"word": "けいざい", "reading": "keizai", "meaning": "economy", "pos": "noun", "frequency": 75},
         {"word": "ぶんか", "reading": "bunka", "meaning": "culture", "pos": "noun", "frequency": 80},
+        {"word": "ぎじゅつ", "reading": "gijutsu", "meaning": "technology, skill", "pos": "noun", "frequency": 89},
+        {"word": "せきにん", "reading": "sekinin", "meaning": "responsibility", "pos": "noun", "frequency": 83},
+        {"word": "どりょく", "reading": "doryoku", "meaning": "effort, endeavor", "pos": "noun", "frequency": 85},
+        {"word": "かいけつ", "reading": "kaiketsu", "meaning": "solution, resolution", "pos": "noun", "frequency": 84},
+        {"word": "ひつよう", "reading": "hitsuyou", "meaning": "necessary, essential", "pos": "adjective", "frequency": 92},
+    ],
+    "N2": [
+        {"word": "かんきょう", "reading": "kankyou", "meaning": "environment, surroundings", "pos": "noun", "frequency": 86},
+        {"word": "こうりつ", "reading": "kouritsu", "meaning": "efficiency", "pos": "noun", "frequency": 83},
+        {"word": "きぎょう", "reading": "kigyou", "meaning": "enterprise, corporation", "pos": "noun", "frequency": 85},
+        {"word": "せいちょう", "reading": "seichou", "meaning": "growth, development", "pos": "noun", "frequency": 84},
+        {"word": "ていあん", "reading": "teian", "meaning": "proposal, suggestion", "pos": "noun", "frequency": 82},
+        {"word": "ぶんせき", "reading": "bunseki", "meaning": "analysis", "pos": "noun", "frequency": 84},
+        {"word": "きょうりょく", "reading": "kyouryoku", "meaning": "cooperation, collaboration", "pos": "noun", "frequency": 85},
+        {"word": "しゅうちゅう", "reading": "shuuchuu", "meaning": "concentration, focus", "pos": "noun", "frequency": 82},
+    ],
+    "N1": [
+        {"word": "きぼ", "reading": "kibo", "meaning": "scale, scope", "pos": "noun", "frequency": 78},
+        {"word": "いぎ", "reading": "igi", "meaning": "meaning, significance", "pos": "noun", "frequency": 76},
+        {"word": "きわめて", "reading": "kiwamete", "meaning": "exceedingly, extremely", "pos": "adverb", "frequency": 75},
+        {"word": "すいこう", "reading": "suikou", "meaning": "execution, accomplishment", "pos": "noun", "frequency": 72},
+        {"word": "かくとく", "reading": "kakutoku", "meaning": "acquisition, obtaining", "pos": "noun", "frequency": 76},
+        {"word": "とうごう", "reading": "tougou", "meaning": "integration, unification", "pos": "noun", "frequency": 77},
+        {"word": "けんしょう", "reading": "kenshou", "meaning": "verification, inspection", "pos": "noun", "frequency": 79},
+        {"word": "かくしん", "reading": "kakushin", "meaning": "innovation, reform", "pos": "noun", "frequency": 76},
     ]
 }
 
@@ -306,4 +331,5 @@ def get_word_details(word):
     return jsonify({"error": "Word not found"}), 404
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    port = int(os.getenv('PORT', 5000))
+    app.run(debug=False, host='0.0.0.0', port=port)
